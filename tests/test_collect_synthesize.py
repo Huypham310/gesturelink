@@ -1,3 +1,5 @@
+import types
+
 import numpy as np
 import pytest
 
@@ -166,6 +168,85 @@ def test_cli_download_model_from_local_url(tmp_path, capsys):
     assert dest.stat().st_size == 160
     main(["download-model", "--dest", str(dest), "--url", source.as_uri(), "--force"])
     assert dest.read_bytes() == b"new"
+
+
+class _Pt:
+    def __init__(self, x, y, z):
+        self.x, self.y, self.z = x, y, z
+
+
+class _FakeLandmarker:
+    """Mimics HandLandmarker.detect(): returns whatever result it was given."""
+
+    def __init__(self, result):
+        self.result = result
+        self.closed = False
+        self.seen = None
+
+    def detect(self, image):
+        self.seen = image
+        return self.result
+
+    def close(self):
+        self.closed = True
+
+
+def _extractor_with(result):
+    """HandExtractor without loading mediapipe: inject a fake mp module and landmarker."""
+    from gesturelink.data.landmarks import HandExtractor
+
+    fake_mp = types.SimpleNamespace(
+        Image=lambda image_format, data: data,  # keep the array so we can inspect it
+        ImageFormat=types.SimpleNamespace(SRGB="srgb"),
+    )
+    ex = object.__new__(HandExtractor)
+    ex._mp = fake_mp
+    ex._landmarker = _FakeLandmarker(result)
+    return ex
+
+
+def test_hand_extractor_returns_landmarks_and_handedness():
+    pts = [_Pt(i / 21, 0.5, 0.0) for i in range(21)]
+    result = types.SimpleNamespace(
+        hand_landmarks=[pts],
+        handedness=[[types.SimpleNamespace(category_name="Left")]],
+    )
+    ex = _extractor_with(result)
+    frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    frame[..., 0] = 10  # blue channel in BGR
+    out = ex(frame)
+    assert out is not None
+    landmarks, hand = out
+    assert hand == "Left" and landmarks.shape == (21, 3) and landmarks.dtype == np.float32
+    assert landmarks[5, 0] == pytest.approx(5 / 21)
+    # OpenCV frames are BGR, MediaPipe wants RGB: the blue value must end up last
+    assert ex._landmarker.seen[0, 0, 2] == 10
+
+
+def test_hand_extractor_no_hand_or_wrong_point_count():
+    assert _extractor_with(types.SimpleNamespace(hand_landmarks=[]))(np.zeros((2, 2, 3))) is None
+    short = types.SimpleNamespace(
+        hand_landmarks=[[_Pt(0, 0, 0)] * 5],
+        handedness=[[types.SimpleNamespace(category_name="Right")]],
+    )
+    assert _extractor_with(short)(np.zeros((2, 2, 3), dtype=np.uint8)) is None
+
+
+def test_hand_extractor_context_manager_closes():
+    ex = _extractor_with(types.SimpleNamespace(hand_landmarks=[]))
+    with ex as same:
+        assert same is ex
+    assert ex._landmarker.closed
+
+
+def test_download_model_rejects_empty_download(tmp_path):
+    from gesturelink.data.landmarks import download_model
+
+    empty = tmp_path / "empty.task"
+    empty.write_bytes(b"")
+    with pytest.raises(RuntimeError, match="empty file"):
+        download_model(tmp_path / "out" / "m.task", empty.as_uri())
+    assert not (tmp_path / "out" / "m.task").exists()
 
 
 def test_hand_extractor_needs_model_file(tmp_path):
