@@ -247,6 +247,48 @@ npm run build     # tsc type check + production bundle in web/dist
 Live webcam prediction in the browser (getUserMedia + MediaPipe Tasks JS) is not built yet; the
 backend already takes landmarks over `WS /ws/predict`, so it is the natural next step.
 
+## Testing
+
+```bash
+pip install -e ".[dev]"
+pytest                          # 297 passed + 2 skipped, prints the coverage table
+cd web && npm test              # 77 vitest tests
+cd web && npm run coverage      # same, with the v8 coverage report + thresholds
+```
+
+| Suite | Tests | Coverage | Gate |
+|---|---|---|---|
+| Python (`pytest`, `src/gesturelink`) | 297 passed, 2 skipped | 96.8% (line + branch) | `fail_under = 90` |
+| Web (`vitest`, `web/src`) | 77 passed | 92.7% statements, 80.8% branches, 90.2% functions, 94.4% lines | 85 / 75 / 80 / 85 |
+
+Both gates are checked on every run, so a PR that drops coverage fails the test command.
+Python coverage is configured in `pyproject.toml` (`[tool.coverage.*]`, `--cov` is part of
+pytest's `addopts`); the web thresholds are in `web/vite.config.ts`.
+
+What is covered, and how it runs without hardware:
+
+- **Unit + integration**: landmark normalization, CSV schema, dataset prep, training, the
+  predictor, the FastAPI app (`TestClient`), the serial protocol (fake serial port), the CLI.
+- **Property-based** (`tests/test_properties.py`, [Hypothesis](https://hypothesis.readthedocs.io/)):
+  normalization is invariant to translation and scale and sends the wrist to the origin,
+  `Sample` <-> CSV row round trips, the API landmark schema accepts both layouts and rejects any
+  wrong length / NaN, and the `Stabilizer` only fires after `window` identical frames and
+  once per held pose. 20 properties, 100 random examples each by default.
+- **Firmware parser**: the real `protocol.cpp` compiled with `g++` (skipped without a compiler).
+- **Mocked hardware**: `info` probes (cv2 / pyserial patched), `collect --images`, the camera
+  session with a fake `VideoCapture`, and the MediaPipe wrapper with a fake landmarker.
+- **Web**: Testing Library with `fetch` mocked: API client (every route, error mapping),
+  `usePolling` (fake timers), `ActionRow`, and the four panels plus `App`.
+
+The 2 skipped tests need real hardware and are skipped automatically:
+
+```bash
+GESTURELINK_PORT=COM3 pytest -m board     # Arduino or the Wokwi simulator
+GESTURELINK_CAMERA=1 pytest -m camera     # a real webcam
+```
+
+No browser end-to-end tests (Playwright) on purpose: the dashboard is covered at component level.
+
 ## License
 
 MIT
