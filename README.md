@@ -209,6 +209,44 @@ The tests (`tests/test_api.py`, `tests/test_api_units.py`) use FastAPI's `TestCl
 stub model or a tiny model trained on the fixture, and the built-in `MockBoard` / a fake serial
 port, so they run without a webcam or an Arduino.
 
+## Frontend
+
+A small dashboard in `web/` (Vite + React + TypeScript, plain CSS, no UI kit). It talks to the
+backend only through `web/src/api/client.ts`, so it works with `--board mock` and no hardware.
+
+```bash
+# terminal 1: backend (train a model first, see Model)
+gesturelink serve --board mock
+
+# terminal 2: dashboard on http://localhost:5173
+cd web
+cp .env.example .env      # optional, the defaults already work
+npm install
+npm run dev
+```
+
+The dev server proxies `/api/*` to `http://127.0.0.1:8000` (`VITE_PROXY_TARGET`), so the browser
+never makes a cross-origin call; the backend CORS rule for `localhost:5173` is only needed when you
+set `VITE_API_URL=http://localhost:8000`.
+
+| Panel | What it does |
+|---|---|
+| Health strip | polls `GET /health` every 3 s: API version, model loaded + val accuracy, board state |
+| Predict | paste 21x3 or flat 63 landmark JSON (or load one of the fixture samples) -> `POST /predict`; shows label, confidence, probability bars, latency, accepted flag and the actions sent to the board (tick "send to board") |
+| Board | connect to the mock board, auto-detect or an explicit port; servo / LED readout from `GET /board/status`; send one raw servo / led / lcd command; disconnect |
+| Gesture mapping | pick a gesture, edit its list of servo / led / lcd actions, save with `PUT /mapping/{gesture}` (server memory only) |
+
+Input is checked in the browser first (landmark count, servo 0-180, LED `on`/`off`/0-15, LCD row
+and ASCII text), the server still validates again and its error message is shown as is.
+
+```bash
+npm test          # vitest + Testing Library, fetch is mocked, no backend needed
+npm run build     # tsc type check + production bundle in web/dist
+```
+
+Live webcam prediction in the browser (getUserMedia + MediaPipe Tasks JS) is not built yet; the
+backend already takes landmarks over `WS /ws/predict`, so it is the natural next step.
+
 ## License
 
 MIT
