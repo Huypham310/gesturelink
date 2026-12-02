@@ -12,7 +12,7 @@ end-to-end latency.
 
 ## Planned pieces
 
-- `src/gesturelink/`: capture, landmark extraction, dataset tools, classifier, command pipeline
+- `src/gesturelink/`: capture, landmark extraction, dataset tools, classifier, FastAPI backend
 - `firmware/`: PlatformIO project for the Arduino Uno (servo, LEDs, 16x2 LCD)
 - `web/`: React + TypeScript dashboard
 
@@ -147,6 +147,67 @@ when `GESTURELINK_PORT` is set:
 ```bash
 GESTURELINK_PORT=COM3 pytest -m board
 ```
+
+## Backend
+
+A FastAPI app (`src/gesturelink/api/`) wraps the classifier and the board. It takes **landmarks**
+(the 21x3 MediaPipe points), not images, so the browser or any client can run MediaPipe itself and
+only send a few hundred bytes per frame. The model and the board are both optional at start-up:
+no checkpoint -> prediction endpoints answer 503; no board -> `execute` answers 409.
+
+```bash
+gesturelink serve                                   # model only, http://127.0.0.1:8000/docs
+gesturelink serve --board mock                      # fake board, see what would be sent
+gesturelink serve --board auto                      # detect the Arduino
+gesturelink serve --board rfc2217://localhost:4000  # Wokwi simulator
+```
+
+Options: `--checkpoint`, `--actions` (gesture -> actions json), `--min-confidence` (default 0.6),
+`--host`, `--port`. Or use `uvicorn gesturelink.api.app:app_from_env --factory` with
+`GESTURELINK_CHECKPOINT`, `GESTURELINK_PORT`, `GESTURELINK_ACTIONS`, `GESTURELINK_MIN_CONF`.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /health` | version, model loaded?, val accuracy, board state |
+| `GET /labels` | class names in id order |
+| `GET /gestures` | id, name, description and mapped actions for every gesture |
+| `GET /mapping`, `PUT /mapping/{gesture}` | read / replace the actions of a gesture (in memory) |
+| `POST /predict` | classify one hand; `"execute": true` also sends the mapped actions |
+| `WS /ws/predict?window=3&execute=false` | stream frames in, predictions out, debounced |
+| `GET /board`, `POST /board/connect`, `POST /board/disconnect` | connection (`{"port": "COM3"}`, `{"mock": true}` or `{}` for auto) |
+| `GET /board/status` | servo angle, LED mask, uptime from the board |
+| `POST /board/command` | one raw action: servo, led or lcd |
+
+```bash
+curl -X POST localhost:8000/predict -H "content-type: application/json" \
+  -d '{"landmarks": [[0.5,0.9,0.0], ... 21 points ...], "handedness": "Right", "execute": true}'
+```
+
+```json
+{"label": "fist", "label_id": 1, "confidence": 0.98, "accepted": true, "latency_ms": 0.4,
+ "probabilities": {"open_palm": 0.003, "fist": 0.98},
+ "executed": [{"action": {"type": "servo", "degrees": 0}, "reply": "OK SERVO 0"}]}
+```
+
+- **Landmarks** are either 21 `[x, y, z]` triples or a flat list of 63 numbers, raw MediaPipe
+  values (the server normalizes them). Wrong sizes, NaN and bad handedness give 422; a hand whose
+  wrist and middle knuckle coincide also gives 422.
+- **Actions** (`configs/actions.json`): each gesture maps to a list of `{"type": "servo", "degrees":
+  0-180}`, `{"type": "led", "value": "on" | "off" | 0-15}` or `{"type": "lcd", "row": 0-1, "text":
+  "..."}`; `{label}` in LCD text becomes the gesture name. `none` maps to nothing.
+- **Confidence gate**: below `--min-confidence` the response has `"accepted": false` and the board
+  is left alone.
+- **WebSocket**: send `{"landmarks": [...], "handedness": "Left"}` per frame, get
+  `{"type": "prediction", ..., "stable": true|false, "executed": [...], "board_error": null}`
+  back (or `{"type": "no_hand"}` / `{"type": "error", "detail": ...}`). A gesture is `stable`
+  after `window` identical accepted frames in a row, and only that frame commands the board, so a
+  held pose fires once. A board failure is reported in `board_error` and the stream keeps going.
+- **Errors**: board not connected 409, firmware `ERR <code>` 502, no reply 504, unknown gesture 404.
+- CORS allows the Vite / CRA dev servers (`localhost:5173`, `localhost:3000`).
+
+The tests (`tests/test_api.py`, `tests/test_api_units.py`) use FastAPI's `TestClient`, a scripted
+stub model or a tiny model trained on the fixture, and the built-in `MockBoard` / a fake serial
+port, so they run without a webcam or an Arduino.
 
 ## License
 
