@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "gestures": {
+    "open_palm": [
+      { "type": "servo", "degrees": 180 },
+      { "type": "led", "value": "on" },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "fist": [
+      { "type": "servo", "degrees": 0 },
+      { "type": "led", "value": "off" },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "thumbs_up": [
+      { "type": "servo", "degrees": 90 },
+      { "type": "led", "value": 3 },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "peace": [
+      { "type": "led", "value": 5 },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "point": [
+      { "type": "servo", "degrees": 45 },
+      { "type": "led", "value": 1 },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "ok": [
+      { "type": "servo", "degrees": 135 },
+      { "type": "led", "value": 10 },
+      { "type": "lcd", "row": 0, "text": "{label}" }
+    ],
+    "none": []
+  }
+}
