@@ -211,6 +211,26 @@ def _board(args: argparse.Namespace) -> int:
     return 0
 
 
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    from gesturelink.api import create_app
+
+    # --board: none (default) / auto / mock / a port name
+    board = None if args.board == "none" else args.board
+    try:
+        app = create_app(
+            args.checkpoint, board_port=board, actions_path=args.actions,
+            min_confidence=args.min_confidence,
+        )
+    except (ValueError, FileNotFoundError) as exc:  # label mismatch, bad actions file...
+        print(f"cannot start the API: {exc}")
+        return 1
+    print(f"docs at http://{args.host}:{args.port}/docs")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gesturelink", description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
@@ -267,6 +287,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--mirror-left", action="store_true", help="use if prepare ran with it")
     p.add_argument("--verbose", "-v", action="store_true", help="print every row")
 
+    p = sub.add_parser("serve", help="start the FastAPI backend")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--checkpoint", default="models/gesturelink.pt")
+    p.add_argument("--actions", default=None, help="gesture -> action json (configs/actions.json)")
+    p.add_argument("--min-confidence", type=float, default=0.6,
+                   help="below this a prediction never moves the board")
+    p.add_argument("--board", default="none",
+                   help="none (default), auto, mock, or a port like COM3 / rfc2217://localhost:4000")
+
     p = sub.add_parser("board", help="send commands to the Arduino over serial")
     p.add_argument(
         "--port", default=None, help="COM3, /dev/ttyACM0 or rfc2217://host:port (default: auto)"
@@ -294,6 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         "train": _train,
         "predict": _predict,
         "board": _board,
+        "serve": _serve,
     }
     if args.command in handlers:
         return handlers[args.command](args)
