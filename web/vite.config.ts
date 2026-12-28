@@ -25,6 +25,17 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       globals: true,
       setupFiles: ["./src/test/setup.ts"],
+      coverage: {
+        provider: "v8",
+        include: ["src/**/*.{ts,tsx}"],
+        // entry point, type-only files and test helpers say nothing about our logic
+        exclude: ["src/main.tsx", "src/vite-env.d.ts", "src/api/types.ts", "src/test/**", "src/**/*.test.{ts,tsx}"],
+        reporter: ["text", "html", "lcov"],
+        // `npm run coverage` fails below these. Measured: 93% stmts, 81% branches, 90% funcs,
+        // 94% lines; gates sit a few points under so a small refactor doesn't trip them
+        // (ngưỡng đặt thấp hơn số đo thực tế một chút)
+        thresholds: { statements: 85, branches: 75, functions: 80, lines: 85 },
+      },
     },
   };
 });
